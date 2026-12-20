@@ -1,0 +1,3 @@
+https://example.com/assets/app.js
+https://example.com/static/vendor.js
+https://cdn.example.com/chunks/payments.js
