@@ -39,6 +39,20 @@ check "interesting endpoints sorted"    grep -q "/admin/dashboard" "$OUT/api_end
 check "exposed source map found"        grep -q "app.js.map" "$OUT/sourcemaps.txt"
 check "HTML report generated"           grep -q "BrutJS" "$OUT/report.html"
 
+echo "== output directory safety =="
+run() { HOME="$TMP/home2" BRUTJS_HOME="$TMP/bj" bash "$ROOT/brutjs.sh" -q --no-install --fast -m builtin "$@" >/dev/null 2>&1; }
+mkdir -p "$TMP/home2/.ssh" "$TMP/proj"; echo keep > "$TMP/home2/.ssh/id"; echo keep > "$TMP/proj/main.c"
+echo 'https://../x.js' > "$TMP/dots.txt"
+run -l "$TMP/dots.txt"
+check "'..' target stays inside ~/report" test -f "$TMP/home2/.ssh/id" -a -f "$TMP/home2/report/unknown/report.md"
+check "unrelated directory is refused"  eval '! run -l "$TMP/list.txt" -o "$TMP/proj"'
+check "unrelated files are not moved"   test -f "$TMP/proj/main.c"
+rm -f "$TMP/home2/report/unknown/.brutjs-output"; run -l "$TMP/dots.txt"
+check "v2.0.0 default reports still archived" eval 'ls "$TMP"/home2/report/unknown/old_*/report.md'
+run -l "$TMP/list.txt" -o "$OUT" -H "Cookie: session=SMOKESECRET"
+check "re-run archives old results"     eval 'ls "$OUT"/old_*/report.md'
+check "headers not left on disk"        eval '! grep -rq SMOKESECRET "$OUT"'
+
 echo
 echo "passed: $PASS  failed: $FAIL"
 [[ $FAIL -eq 0 ]]
