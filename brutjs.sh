@@ -10,7 +10,8 @@ set -o pipefail
 
 BRUT_HOME="${BRUTJS_HOME:-$HOME/.brutjs}"
 SF_PY="${SECRETFINDER:-$BRUT_HOME/SecretFinder/SecretFinder.py}"
-export PATH="$PATH:$HOME/go/bin:$HOME/.local/bin:/usr/local/go/bin"
+# /usr/local/go first: an older distro Go in /usr/bin must not shadow the one we install
+export PATH="/usr/local/go/bin:$PATH:$HOME/go/bin:$HOME/.local/bin"
 
 # ---------------------------------------------------------------- colors
 COLOR=0; [[ -t 1 ]] && COLOR=1
@@ -158,13 +159,21 @@ install_go() {
   go_ok && return 0
   log "Installing Go (>= 1.22)"
   [[ "$(uname -s)" == "Linux" ]] || { pkg_install go golang golang-go; go_ok; return; }
-  local arch ver
+  local arch ver tgz sum
   case "$(uname -m)" in x86_64) arch=amd64;; aarch64|arm64) arch=arm64;; armv*) arch=armv6l;; *) arch=amd64;; esac
   ver=$(curl -fsSL 'https://go.dev/VERSION?m=text' 2>/dev/null | head -1)
   [[ -z "$ver" ]] && ver="go1.23.4"
+  # download and verify before touching the existing install
+  tgz="$(mktemp)"
+  sum=$(curl -fsSL "https://dl.google.com/go/${ver}.linux-${arch}.tar.gz.sha256" 2>/dev/null)
+  if ! curl -fsSL "https://dl.google.com/go/${ver}.linux-${arch}.tar.gz" -o "$tgz" \
+     || ! echo "$sum  $tgz" | sha256sum -c --status 2>/dev/null; then
+    err "Go download failed or checksum mismatch - existing Go left untouched"
+    rm -f "$tgz"; return 1
+  fi
   $SUDO rm -rf /usr/local/go
-  curl -fsSL "https://go.dev/dl/${ver}.linux-${arch}.tar.gz" | $SUDO tar -C /usr/local -xz 2>/dev/null
-  export PATH="$PATH:/usr/local/go/bin"
+  $SUDO tar -C /usr/local -xzf "$tgz"
+  rm -f "$tgz"; hash -r
   go_ok
 }
 
@@ -311,19 +320,24 @@ if [[ -n "$JSLIST" ]]; then
 fi
 
 TARGET="$(echo "$TARGET" | tr -c 'a-z0-9._\n-' '_')"
+[[ "$TARGET" =~ ^\.*$ ]] && TARGET="unknown"   # "", "." or ".." would escape ~/report/<target>
 [[ -z "$OUTDIR" ]] && OUTDIR="$HOME/report/$TARGET"
 mkdir -p "$OUTDIR" || { err "cannot create $OUTDIR"; exit 1; }
 cd "$OUTDIR" || exit 1
 # keep earlier results of the same target: move them into old_<time>/
+# only in the default ~/report/<target> or a directory BrutJS created (marker file) - never move unrelated user files
+MARKER=".brutjs-output"
 if [[ -n "$(find . -mindepth 1 -maxdepth 1 ! -name 'old_*' -print -quit)" ]]; then
+  [[ -f "$MARKER" || "$OUTDIR" == "$HOME/report/$TARGET" ]] || { err "$OUTDIR is not empty and was not created by BrutJS - choose a new or empty directory with -o"; exit 1; }
   OLD="old_$(date +%Y%m%d_%H%M%S)"; mkdir -p "$OLD"
   find . -mindepth 1 -maxdepth 1 ! -name 'old_*' ! -name "$OLD" -exec mv {} "$OLD"/ \;
   log "Previous results moved to $OLD/"
 fi
+: > "$MARKER" || { err "cannot write to $OUTDIR"; exit 1; }
 OUTABS="$(pwd)"
 JSDIR="$OUTABS/jsfiles"; mkdir -p "$JSDIR"
 TMP="$(mktemp -d)"; mkdir -p "$TMP/sf" "$TMP/js"
-HDRFILE="$OUTABS/.headers.txt"
+HDRFILE="$TMP/headers.txt"   # may hold session cookies: private temp dir, removed on exit
 { echo "Accept: */*"; for h in "${HEADERS[@]}"; do echo "$h"; done; } > "$HDRFILE"
 
 KAT_ARGS=(); HX_ARGS=()

@@ -2,6 +2,13 @@
 
 All notable changes to BrutJS are documented here. Format based on [Keep a Changelog](https://keepachangelog.com/).
 
+## [Unreleased]
+
+### Fixed
+- Output directory: files not created by BrutJS are never moved; a non-empty foreign `-o` directory is refused, and a `..` host can no longer resolve to `$HOME`
+- Go install: an older system Go no longer triggers a reinstall for every tool; downloads are checksum-verified before the existing Go is replaced
+- Custom headers / cookies are no longer left in `.headers.txt` in the output directory
+
 ## [2.0.0] - 2026-12-20
 
 First public release.
